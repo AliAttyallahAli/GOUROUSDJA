@@ -28,7 +28,7 @@ function Home() {
         {
             id: 1,
             title: '💳 Obtenez votre carte virtuelle',
-            description: 'Payez en ligne et chez les commerçants avec votre carte Visa virtuelle CashPays. Demande en 2 minutes.',
+            description: 'Payez en ligne et chez les commerçants avec votre carte Visa virtuelle alkherpay. Demande en 2 minutes.',
             cta: 'Demander ma carte',
             action: '/virtual-card',
             gradient: 'from-purple-600 to-indigo-700',
@@ -453,7 +453,7 @@ function Home() {
                                     <div className="flex justify-between items-start">
                                         <div>
                                             <div className="text-xs opacity-70 mb-1">CARTE VIRTUELLE</div>
-                                            <div className="text-lg font-bold">CashPays</div>
+                                            <div className="text-lg font-bold">alkherpay</div>
                                         </div>
                                         <div className="text-2xl font-bold italic">VISA</div>
                                     </div>

@@ -507,12 +507,12 @@ function Profile({ user }) {
     const copyToClipboard = (text, label) => safeCopyToClipboard(text, label);
 
     const shareReferral = (platform) => {
-        const message = `🌟 Rejoignez CashPays ! Utilisez mon code : ${referralCode}\n\n${referralLink}\n\nChaque parrainage rapporte 500 FCFA ! 💰`;
+        const message = `🌟 Rejoignez alkherpay ! Utilisez mon code : ${referralCode}\n\n${referralLink}\n\nChaque parrainage rapporte 500 FCFA ! 💰`;
 
         const urls = {
             whatsapp: `https://wa.me/?text=${encodeURIComponent(message)}`,
-            telegram: `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('Rejoignez CashPays !')}`,
-            email: `mailto:?subject=${encodeURIComponent('Rejoignez CashPays')}&body=${encodeURIComponent(message)}`,
+            telegram: `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('Rejoignez alkherpay !')}`,
+            email: `mailto:?subject=${encodeURIComponent('Rejoignez alkherpay')}&body=${encodeURIComponent(message)}`,
             facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(referralLink)}`
         };
 

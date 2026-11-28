@@ -448,7 +448,7 @@ function VirtualCard({ user }) {
                                 <div className="flex justify-between items-start relative z-10">
                                     <div>
                                         <div className="text-xs opacity-70 mb-1">CARTE VIRTUELLE</div>
-                                        <div className="text-lg font-bold">CashPays</div>
+                                        <div className="text-lg font-bold">alkherpay</div>
                                     </div>
                                     <div className="text-right">
                                         {getStatusBadge(card.status)}
@@ -855,7 +855,7 @@ function VirtualCard({ user }) {
                                                     className="w-full max-w-[250px] mx-auto"
                                                     onError={(e) => {
                                                         console.error('❌ Erreur chargement QR');
-                                                        e.target.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="250" height="250"%3E%3Crect width="250" height="250" fill="%237c3aed"/%3E%3Ctext x="125" y="125" text-anchor="middle" fill="white" font-size="16"%3ECashPays%3C/text%3E%3C/svg%3E';
+                                                        e.target.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="250" height="250"%3E%3Crect width="250" height="250" fill="%237c3aed"/%3E%3Ctext x="125" y="125" text-anchor="middle" fill="white" font-size="16"%3Ealkherpay%3C/text%3E%3C/svg%3E';
                                                     }}
                                                 />
                                             ) : (

@@ -71,6 +71,8 @@ const PORT = process.env.PORT || 9000;
 // Clé secrète JWT
 const JWT_SECRET = process.env.JWT_SECRET || 'alkherpay_super_secret_key_2024';
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'alkherpay_refresh_secret_2024';
+const PI_API_URL = process.env.PI_API_URL || 'https://api.minepi.com';
+const PI_API_KEY = process.env.PI_API_KEY;
 
 app.use(cors({
     origin: [
@@ -86,7 +88,28 @@ app.use(cors({
 // ============================================
 // UTILITAIRES
 // ============================================
+// ============================================
+// AUTHENTIFICATION PI NETWORK
+// ============================================
 
+/**
+ * Middleware : vérifie un accessToken Pi auprès de l'API officielle
+ * et retourne l'utilisateur Pi correspondant
+ */
+async function verifyPiToken(piAccessToken) {
+  const response = await fetch(`${process.env.PI_API_URL || 'https://api.minepi.com'}/v2/me`, {
+    headers: {
+      Authorization: `Bearer ${piAccessToken}`
+    }
+  });
+
+  if (!response.ok) {
+    const err = await response.text();
+    throw new Error(`Pi API error (${response.status}): ${err}`);
+  }
+
+  return response.json(); // { uid, username, ... }
+}
 // Générer une référence unique de transaction
 function generateTransactionReference() {
   const date = new Date();
@@ -308,7 +331,91 @@ app.post('/api/transfer', authenticateToken, async (req, res) => {
 });// ============================================
 // ENDPOINTS POUR LE PIN DE TRANSACTION
 // ============================================
+// ============================================
+// ROUTES AUTH PI
+// ============================================
 
+/**
+ * POST /api/auth/pi-login
+ * Reçoit l'accessToken Pi depuis le frontend, le vérifie,
+ * puis crée/récupère l'utilisateur local et renvoie nos JWT
+ */
+app.post('/api/auth/pi-login', async (req, res) => {
+  const { accessToken } = req.body;
+
+  if (!accessToken) {
+    return res.status(400).json({ error: 'accessToken Pi requis' });
+  }
+
+  try {
+    // 1. Vérification serveur OBLIGATOIRE auprès de Pi
+    const piUser = await verifyPiToken(accessToken);
+    console.log('✅ Utilisateur Pi vérifié:', piUser);
+
+    // 2. Chercher ou créer l'utilisateur local lié au pi_uid
+    let user = await get(
+      'SELECT id, phone, fullname, role, is_active, pi_uid, pi_username FROM users WHERE pi_uid = ?',
+      [piUser.uid]
+    );
+
+    if (!user) {
+      // Création d'un compte lié à Pi (sans phone obligatoire)
+      const result = await run(
+        `INSERT INTO users 
+         (pi_uid, pi_username, fullname, phone, role, is_active, is_verified, created_at)
+         VALUES (?, ?, ?, NULL, 'user', 1, 1, CURRENT_TIMESTAMP)`,
+        [piUser.uid, piUser.username, piUser.username || 'Pioneer']
+      );
+
+      // Créer un wallet si le trigger ne le fait pas
+      const walletExists = await get('SELECT id FROM wallets WHERE user_id = ?', [result.lastID]);
+      if (!walletExists) {
+        await run('INSERT INTO wallets (user_id, balance) VALUES (?, 0)', [result.lastID]);
+      }
+
+      user = await get(
+        'SELECT id, phone, fullname, role, is_active, pi_uid, pi_username FROM users WHERE id = ?',
+        [result.lastID]
+      );
+      console.log('🆕 Nouveau compte Pi créé:', user.id);
+    }
+
+    if (!user.is_active) {
+      return res.status(403).json({ error: 'Compte désactivé' });
+    }
+
+    // 3. Générer nos JWT maison
+    const tokens = generateTokens(user.id, user.phone || user.pi_username, user.role);
+
+    await run(
+      `INSERT INTO sessions (user_id, token, refresh_token, expires_at) 
+       VALUES (?, ?, ?, datetime('now', '+7 days'))`,
+      [user.id, tokens.accessToken, tokens.refreshToken]
+    );
+
+    await run(
+      `INSERT INTO system_logs (user_id, action, details) VALUES (?, 'PI_LOGIN', ?)`,
+      [user.id, `Connexion Pi (uid: ${piUser.uid})`]
+    );
+
+    res.json({
+      success: true,
+      user: {
+        id: user.id,
+        phone: user.phone,
+        fullname: user.fullname,
+        role: user.role,
+        pi_uid: user.pi_uid,
+        pi_username: user.pi_username
+      },
+      tokens
+    });
+
+  } catch (error) {
+    console.error('❌ Erreur pi-login:', error);
+    res.status(401).json({ error: 'Authentification Pi invalide' });
+  }
+});
 // Définir le PIN de transaction (première transaction)
 app.post('/api/user/set-transaction-pin', authenticateToken, async (req, res) => {
   const { pin } = req.body;
@@ -725,6 +832,139 @@ app.post('/api/auth/login', async (req, res) => {
     console.error(error);
     res.status(500).json({ error: 'Erreur lors de la connexion' });
   }
+});
+/**
+ * POST /api/pi/payments/approve
+ * Appelée par le frontend quand Pi.createPayment déclenche onReadyForServerApproval
+ */
+app.post('/api/pi/payments/approve', authenticateToken, async (req, res) => {
+  const { paymentId } = req.body;
+
+  if (!paymentId) {
+    return res.status(400).json({ error: 'paymentId requis' });
+  }
+
+  try {
+    const response = await fetch(`${PI_API_URL}/v2/payments/${paymentId}/approve`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Key ${PI_API_KEY}`,
+        'Content-Type': 'application/json'
+      }
+    });
+
+    if (!response.ok) {
+      const err = await response.text();
+      console.error('❌ Pi approve error:', err);
+      return res.status(response.status).json({ error: 'Approbation Pi échouée' });
+    }
+
+    const data = await response.json();
+    console.log('✅ Paiement Pi approuvé:', paymentId);
+    res.json({ success: true, payment: data });
+
+  } catch (error) {
+    console.error('❌ Erreur approve:', error);
+    res.status(500).json({ error: 'Erreur lors de l\'approbation' });
+  }
+});
+
+/**
+ * POST /api/pi/payments/complete
+ * Appelée par le frontend quand Pi.createPayment déclenche onReadyForServerCompletion
+ * C'est ICI qu'on crédite le wallet local.
+ */
+app.post('/api/pi/payments/complete', authenticateToken, async (req, res) => {
+  const { paymentId, txid, amount, memo } = req.body;
+
+  if (!paymentId || !txid) {
+    return res.status(400).json({ error: 'paymentId et txid requis' });
+  }
+
+  try {
+    // 1. Compléter côté Pi
+    const response = await fetch(`${PI_API_URL}/v2/payments/${paymentId}/complete`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Key ${PI_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ txid })
+    });
+
+    if (!response.ok) {
+      const err = await response.text();
+      console.error('❌ Pi complete error:', err);
+      return res.status(response.status).json({ error: 'Complétion Pi échouée' });
+    }
+
+    const piPayment = await response.json();
+
+    // 2. Vérifier l'idempotence (éviter double crédit)
+    const already = await get(
+      'SELECT id FROM transactions WHERE pi_payment_id = ?',
+      [paymentId]
+    );
+    if (already) {
+      return res.json({ success: true, message: 'Déjà traité', transaction_id: already.id });
+    }
+
+    // 3. Créditer le wallet local (Pi → solde interne)
+    const user = await get('SELECT id, phone FROM users WHERE id = ?', [req.user.userId]);
+    const amountNum = Math.floor(parseFloat(piPayment.amount || amount || 0));
+
+    await run('BEGIN TRANSACTION');
+    try {
+      await run(
+        'UPDATE wallets SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+        [amountNum, user.id]
+      );
+
+      const reference = `PI-${paymentId.slice(0, 12)}`;
+      await run(`
+        INSERT INTO transactions 
+        (reference, sender_phone, receiver_phone, amount, fee, net_amount,
+         type, status, description, pi_payment_id, pi_txid, created_at, completed_at)
+        VALUES (?, 'PI_NETWORK', ?, ?, 0, ?, 'pi_deposit', 'completed', ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      `, [reference, user.phone, amountNum, amountNum, memo || 'Dépôt via Pi', paymentId, txid]);
+
+      await run('COMMIT');
+      console.log('✅ Wallet crédité:', amountNum, 'pour user', user.id);
+
+      // Notification temps réel
+      await sendNotification(
+        user.id,
+        '🪙 Dépôt Pi reçu',
+        `Vous avez reçu ${amountNum} Pi crédités sur votre solde`,
+        'success',
+        'pi_payment',
+        { paymentId, txid, amount: amountNum }
+      );
+
+      res.json({
+        success: true,
+        transaction: { reference, amount: amountNum, pi_payment_id: paymentId, txid }
+      });
+    } catch (dbErr) {
+      await run('ROLLBACK');
+      throw dbErr;
+    }
+
+  } catch (error) {
+    console.error('❌ Erreur complete:', error);
+    res.status(500).json({ error: 'Erreur lors de la complétion' });
+  }
+});
+
+/**
+ * POST /api/pi/payments/incomplete
+ * Appelée si Pi.createPayment échoue (onIncompletePaymentFound)
+ */
+app.post('/api/pi/payments/incomplete', authenticateToken, async (req, res) => {
+  const { paymentId } = req.body;
+  console.log('⚠️ Paiement Pi incomplet:', paymentId);
+  // Vous pouvez logger en base pour suivi
+  res.json({ success: true });
 });
 
 // Connexion par clé privée
@@ -2155,6 +2395,147 @@ app.put('/api/notifications/read-all', authenticateToken, async (req, res) => {
 // ENDPOINTS AGENTS DYNAMIQUES
 // ============================================
 
+// ============================================
+// MINAGE QUOTIDIEN (24H) — SYSTÈME INTERNE
+// ============================================
+
+/**
+ * GET /api/mining/status
+ * Renvoie l'état actuel : peut miner ou non, temps restant, streak, points
+ */
+app.get('/api/mining/status', authenticateToken, async (req, res) => {
+  try {
+    const user = await get(
+      'SELECT last_mining_at, mining_streak, mining_points FROM users WHERE id = ?',
+      [req.user.userId]
+    );
+
+    if (!user) return res.status(404).json({ error: 'Utilisateur non trouvé' });
+
+    const now = Date.now();
+    const last = user.last_mining_at ? new Date(user.last_mining_at).getTime() : 0;
+    const nextMiningAt = last + 24 * 60 * 60 * 1000;
+    const canMine = now >= nextMiningAt;
+    const remainingMs = canMine ? 0 : nextMiningAt - now;
+
+    res.json({
+      canMine,
+      remainingMs,
+      nextMiningAt: canMine ? null : new Date(nextMiningAt).toISOString(),
+      streak: user.mining_streak || 0,
+      points: user.mining_points || 0
+    });
+  } catch (error) {
+    console.error('❌ Erreur mining status:', error);
+    res.status(500).json({ error: 'Erreur' });
+  }
+});
+
+/**
+ * POST /api/mining/claim
+ * Réclame la récompense quotidienne si 24h écoulées
+ */
+app.post('/api/mining/claim', authenticateToken, async (req, res) => {
+  const userId = req.user.userId;
+
+  try {
+    const user = await get(
+      'SELECT id, last_mining_at, mining_streak, mining_points FROM users WHERE id = ?',
+      [userId]
+    );
+
+    if (!user) return res.status(404).json({ error: 'Utilisateur non trouvé' });
+
+    const now = Date.now();
+    const last = user.last_mining_at ? new Date(user.last_mining_at).getTime() : 0;
+    const elapsed = now - last;
+
+    if (elapsed < 24 * 60 * 60 * 1000) {
+      const remainingMs = 24 * 60 * 60 * 1000 - elapsed;
+      return res.status(429).json({
+        error: 'Vous devez attendre 24h entre chaque minage',
+        remainingMs,
+        nextMiningAt: new Date(last + 24 * 60 * 60 * 1000).toISOString()
+      });
+    }
+
+    // Bonus de streak : si le dernier minage date de moins de 48h → streak +1, sinon reset
+    let newStreak = 1;
+    if (user.last_mining_at && elapsed < 48 * 60 * 60 * 1000) {
+      newStreak = (user.mining_streak || 0) + 1;
+    }
+
+    // Points = base 10 + bonus de streak (plafonné à 50)
+    const basePoints = 10;
+    const streakBonus = Math.min(newStreak * 2, 40);
+    const earned = basePoints + streakBonus;
+
+    const newPoints = (user.mining_points || 0) + earned;
+
+    await run(
+      `UPDATE users 
+       SET last_mining_at = CURRENT_TIMESTAMP,
+           mining_streak = ?,
+           mining_points = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [newStreak, newPoints, userId]
+    );
+
+    // Historique de minage
+    await run(`
+      CREATE TABLE IF NOT EXISTS mining_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        points INTEGER NOT NULL,
+        streak INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+      )
+    `);
+
+    await run(
+      'INSERT INTO mining_history (user_id, points, streak) VALUES (?, ?, ?)',
+      [userId, earned, newStreak]
+    );
+
+    await sendNotification(
+      userId,
+      '⛏️ Minage réussi',
+      `+${earned} points (série de ${newStreak} jours). Total : ${newPoints} pts`,
+      'success',
+      'mining',
+      { earned, streak: newStreak, total: newPoints }
+    );
+
+    res.json({
+      success: true,
+      earned,
+      streak: newStreak,
+      totalPoints: newPoints,
+      nextMiningAt: new Date(now + 24 * 60 * 60 * 1000).toISOString()
+    });
+
+  } catch (error) {
+    console.error('❌ Erreur mining claim:', error);
+    res.status(500).json({ error: 'Erreur lors du minage' });
+  }
+});
+
+/**
+ * GET /api/mining/history
+ */
+app.get('/api/mining/history', authenticateToken, async (req, res) => {
+  try {
+    const history = await query(
+      'SELECT * FROM mining_history WHERE user_id = ? ORDER BY created_at DESC LIMIT 30',
+      [req.user.userId]
+    ).catch(() => []);
+    res.json({ history: history || [] });
+  } catch (error) {
+    res.json({ history: [] });
+  }
+});
 
 // src/pages/Agents.jsx - Modifier fetchAgents
 
@@ -4734,6 +5115,9 @@ app.get('/api/provinces', async (req, res) => {
     // En cas d'erreur, retourner un tableau vide plutôt qu'une erreur
     res.json([])
   }
+})
+app.get('/api/auth/verify', authenticateToken, (req, res) => {
+  res.json({ valid: true, user: req.user })
 })
 // backend/server.js - Ajouter cet endpoint
 app.get('/api/auth/verify', authenticateToken, async (req, res) => {
@@ -7547,7 +7931,7 @@ app.get('/api/tax/receipt/:receiptNumber/print', authenticateToken, async (req, 
         </div>
         <div class="footer">
             <p>Ce reçu est généré électroniquement et fait foi de paiement.</p>
-            <p>CashPays - Plateforme sécurisée</p>
+            <p>alkherpay - Plateforme sécurisée</p>
         </div>
     </div>
 
@@ -7738,7 +8122,7 @@ app.get('/api/tax/receipt/:receiptNumber/print', authenticateToken, async (req, 
         </div>
         <div class="footer">
             <p>Ce reçu est généré électroniquement et fait foi de paiement.</p>
-            <p>CashPays - Plateforme sécurisée</p>
+            <p>alkherpay - Plateforme sécurisée</p>
         </div>
     </div>
 
@@ -16104,7 +16488,7 @@ async function createTaxPaymentsTable() {
                 total_amount INTEGER NOT NULL,
                 payment_date DATETIME DEFAULT CURRENT_TIMESTAMP,
                 payment_status TEXT DEFAULT 'paid',
-                cashpays_transaction_ref TEXT,
+                alkherpay_transaction_ref TEXT,
                 notes TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (payer_id) REFERENCES users(id),
@@ -28176,18 +28560,18 @@ app.get('/api/cards/download-pdf', authenticateToken, async (req, res) => {
 </head>
 <body>
     <div class="page-title">
-        <h1>💳 Ma Carte Virtuelle CashPays</h1>
+        <h1>💳 Ma Carte Virtuelle Alkherpay</h1>
         <p>Conservez ce document en lieu sûr</p>
     </div>
 
     <div>
         <div class="face-label">Recto</div>
         <div class="card-container recto">
-            <div class="watermark">CashPays</div>
+            <div class="watermark">alkherpay</div>
             <div class="card-header">
                 <div>
                     <div class="card-type">CARTE VIRTUELLE</div>
-                    <div class="card-brand">CashPays</div>
+                    <div class="card-brand">Alkherpay</div>
                 </div>
                 <div class="visa-logo">VISA</div>
             </div>
@@ -28209,7 +28593,7 @@ app.get('/api/cards/download-pdf', authenticateToken, async (req, res) => {
     <div>
         <div class="face-label">Verso</div>
         <div class="card-container verso">
-            <div class="watermark">CashPays</div>
+            <div class="watermark">Alkherpay</div>
             <div class="magnetic-strip"></div>
             <div class="verso-content">
                 <div class="qr-section">
@@ -28221,7 +28605,7 @@ app.get('/api/cards/download-pdf', authenticateToken, async (req, res) => {
                     <div class="cvv-box">${card.cvv}</div>
                     <div class="signature-strip"></div>
                     <div class="info-recto">
-                        <p>Cette carte est la propriété de CashPays.</p>
+                        <p>Cette carte est la propriété de Alkherpay.</p>
                         <p>En cas de perte, contactez le support.</p>
                         <p>📞 62 78 73 07</p>
                         <p>✉️supportalkher@gmail.com</p>

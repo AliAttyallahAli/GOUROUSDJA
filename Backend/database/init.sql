@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     phone TEXT(8) UNIQUE NOT NULL,
     fullname TEXT NOT NULL,
+    pi_uid TEXT,
+    pi_username TEXT,
     password_hash TEXT NOT NULL,
     private_key_6 TEXT NOT NULL,
     email TEXT,
@@ -104,6 +106,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     receiver_phone TEXT(8) NOT NULL,
     amount INTEGER NOT NULL,
     fee INTEGER DEFAULT 0,
+    pi_payment_id TEXT,
+    pi_txid TEXT,
     net_amount INTEGER NOT NULL,
     type TEXT CHECK(type IN ('transfer', 'deposit', 'bill_payment', 'investments', 'bus_booking', 'fee_collection', 'tax_payment', 'refund', 'travel_payment')) NOT NULL,
     status TEXT DEFAULT 'pending' CHECK(status IN ('pending', 'completed', 'failed', 'cancelled')),
@@ -740,7 +744,7 @@ CREATE TABLE IF NOT EXISTS tax_payments (
     total_amount INTEGER NOT NULL,
     payment_date DATETIME DEFAULT CURRENT_TIMESTAMP,
     payment_status TEXT DEFAULT 'paid',
-    cashpays_transaction_ref TEXT,
+    alkherpay_transaction_ref TEXT,
     notes TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (payer_id) REFERENCES users(id),
@@ -1072,6 +1076,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_token ON token_sell_orders(token_id);
 CREATE INDEX IF NOT EXISTS idx_orders_seller ON token_sell_orders(seller_id);
 CREATE INDEX IF NOT EXISTS idx_tx_token ON token_transactions(token_id);
 CREATE INDEX IF NOT EXISTS idx_user_tokens_user ON user_tokens(user_id);
+CREATE UNIQUE INDEX idx_pi_payment ON transactions(pi_payment_id);
 
 CREATE INDEX IF NOT EXISTS idx_pin_resets_user ON card_pin_resets(user_id);
 CREATE INDEX IF NOT EXISTS idx_pin_resets_status ON card_pin_resets(status);

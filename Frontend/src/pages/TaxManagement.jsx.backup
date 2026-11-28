@@ -440,7 +440,7 @@ const TaxManagement = ({ user }) => {
             doc.setFont('helvetica', 'italic');
             doc.text('Ce reçu est généré électroniquement.', centerX, y, { align: 'center' });
             y += 5;
-            doc.text('CashPays - Plateforme sécurisée', centerX, y, { align: 'center' });
+            doc.text('alkherpay - Plateforme sécurisée', centerX, y, { align: 'center' });
 
             const fileName = `recu_taxe_${data.receipt_number || 'paiement'}.pdf`;
 
@@ -594,7 +594,7 @@ const TaxManagement = ({ user }) => {
                     doc.setTextColor(150, 150, 150);
                     doc.setFont('helvetica', 'italic');
                     doc.text(`Page ${currentPage} / ${pageCount}`, pageWidth - 20, pageHeight - 8, { align: 'right' });
-                    doc.text('CashPays - Rapport confidentiel', 20, pageHeight - 8);
+                    doc.text('alkherpay - Rapport confidentiel', 20, pageHeight - 8);
                 }
             });
 
@@ -673,7 +673,7 @@ Montant: ${(payment.amount || 0).toLocaleString()} FCFA
 Frais: ${(payment.fee || 0).toLocaleString()} FCFA
 Total: ${(payment.total_amount || 0).toLocaleString()} FCFA
 
-CashPays - Paiement sécurisé
+alkherpay - Paiement sécurisé
         `;
 
         try {
@@ -707,7 +707,7 @@ Montant: ${(payment.amount || 0).toLocaleString()} FCFA
 Type: ${payment.tax_type}
 Date: ${formatDateShort(payment.payment_date || payment.created_at)}
 
-CashPays - Paiement sécurisé
+alkherpay - Paiement sécurisé
         `;
 
         const url = `https://wa.me/?text=${encodeURIComponent(message)}`;

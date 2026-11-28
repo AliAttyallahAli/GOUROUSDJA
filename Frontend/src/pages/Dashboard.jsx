@@ -1,6 +1,6 @@
 // src/pages/Dashboard.jsx
 import React, { useState, useEffect, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { 
   FaArrowUp, FaHistory, FaNewspaper, FaBell, FaBullhorn, FaQrcode, 
@@ -9,32 +9,46 @@ import {
   FaBolt, FaLandmark, FaMoneyBillWave, FaBus, FaFileInvoice,
   FaCreditCard, FaUniversity
 } from 'react-icons/fa'
+import { FaHammer } from 'react-icons/fa'
 import toast from 'react-hot-toast'
 import Layout from '../components/Layout'
+import MiningCard from '../components/MiningCard'
+import { usePi } from '../App'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:9000';
-
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:9000'
 
 function Dashboard({ user, socket }) {
+  const navigate = useNavigate()
+  const { payWithPi, piAvailable } = usePi()
+
   const [balance, setBalance] = useState(0)
   const [recentTransactions, setRecentTransactions] = useState([])
   const [showQR, setShowQR] = useState(false)
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
   const [showBalance, setShowBalance] = useState(false)
-  const [hasCard, setHasCard] = useState(false) // ✅ Nouveau
+  const [hasCard, setHasCard] = useState(false)
+  const [piLoading, setPiLoading] = useState(false)
   const modalRef = useRef(null)
 
   useEffect(() => {
     fetchData()
-    checkCardStatus() // ✅ Nouveau
-    
+    checkCardStatus()
+
     if (socket) {
       socket.on('transaction_update', () => fetchData())
+      socket.on('notification', (notif) => {
+        if (notif.category === 'pi_payment' || notif.category === 'mining') {
+          fetchData()
+        }
+      })
     }
-    
+
     return () => {
-      if (socket) socket.off('transaction_update')
+      if (socket) {
+        socket.off('transaction_update')
+        socket.off('notification')
+      }
     }
   }, [socket])
 
@@ -55,7 +69,6 @@ function Dashboard({ user, socket }) {
     }
   }
 
-  // ✅ Nouveau : Vérifier si l'utilisateur a une carte
   const checkCardStatus = async () => {
     try {
       const token = localStorage.getItem('accessToken')
@@ -69,18 +82,45 @@ function Dashboard({ user, socket }) {
     }
   }
 
+  // ============================================
+  // 💰 RECHARGE VIA PI NATIF
+  // ============================================
+  const handlePiDeposit = async () => {
+    if (!piAvailable) {
+      toast.error('Ouvrez l\'app dans le Pi Browser pour recharger via Pi')
+      return
+    }
+
+    const input = window.prompt('Combien de Pi voulez-vous déposer ? (min 1)', '10')
+    if (!input) return
+
+    const amount = parseFloat(input)
+    if (isNaN(amount) || amount < 1) {
+      toast.error('Montant invalide (minimum 1 Pi)')
+      return
+    }
+
+    setPiLoading(true)
+    try {
+      await payWithPi(amount, `Dépôt AlkherPay - ${amount} Pi`)
+      await fetchData()
+      toast.success(`✅ ${amount} Pi déposés avec succès !`)
+    } catch (e) {
+      console.error('Erreur dépôt Pi:', e)
+      toast.error(e.message || 'Dépôt annulé ou échoué')
+    } finally {
+      setPiLoading(false)
+    }
+  }
+
   const formatAmount = (amount) => amount?.toLocaleString('fr-FR') + ' FCFA' || '0 FCFA'
 
   const formatBalanceDisplay = () => {
-    if (!showBalance) {
-      return '****** FCFA'
-    }
+    if (!showBalance) return '****** FCFA'
     return formatAmount(balance)
   }
 
-  const toggleBalanceVisibility = () => {
-    setShowBalance(!showBalance)
-  }
+  const toggleBalanceVisibility = () => setShowBalance(!showBalance)
 
   const formatDate = (dateStr) => {
     if (!dateStr) return ''
@@ -88,7 +128,7 @@ function Dashboard({ user, socket }) {
     const today = new Date()
     const yesterday = new Date(today)
     yesterday.setDate(yesterday.getDate() - 1)
-    
+
     if (date.toDateString() === today.toDateString()) return "Aujourd'hui"
     if (date.toDateString() === yesterday.toDateString()) return 'Hier'
     return date.toLocaleDateString('fr-FR')
@@ -122,12 +162,14 @@ function Dashboard({ user, socket }) {
 
   return (
     <Layout user={user} socket={socket}>
-      {/* Balance Card avec bouton masquer/afficher */}
+      {/* ============================================ */}
+      {/* BALANCE CARD */}
+      {/* ============================================ */}
       <div className="card mb-6 bg-gradient-to-r from-blue-600 to-blue-700">
         <div className="text-center">
           <div className="flex items-center justify-center gap-2 mb-1">
             <p className="text-white/80 text-sm">Solde disponible</p>
-            <button 
+            <button
               onClick={toggleBalanceVisibility}
               className="text-white/70 hover:text-white transition-colors"
               title={showBalance ? "Masquer le solde" : "Afficher le solde"}
@@ -140,34 +182,67 @@ function Dashboard({ user, socket }) {
         </div>
       </div>
 
-      {/* Actions rapides */}
-      <div className="grid grid-cols-2 gap-4 mb-6">
+      {/* ============================================ */}
+      {/* ⛏️ MINING CARD (COMPACT) */}
+      {/* ============================================ */}
+      <div className="mb-6">
+        <MiningCard compact />
+        <Link
+          to="/mining"
+          className="flex items-center justify-center gap-2 text-purple-300 hover:text-purple-200 text-sm mt-2 transition-colors"
+        >
+          <FaHammer /> Voir ma page de minage →
+        </Link>
+      </div>
+
+      {/* ============================================ */}
+      {/* ACTIONS RAPIDES */}
+      {/* ============================================ */}
+      <div className="grid grid-cols-3 gap-3 mb-6">
         <Link to="/transfer" className="card text-center hover:bg-white/20 transition-all">
           <div className="bg-green-500/20 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
             <FaArrowUp className="text-green-400 text-xl" />
           </div>
-          <p className="text-white font-semibold">Envoyer</p>
-          <p className="text-white/50 text-xs">Transfert d'argent</p>
+          <p className="text-white font-semibold text-sm">Envoyer</p>
+          <p className="text-white/50 text-xs">Transfert</p>
         </Link>
-        
+
+        <button
+          onClick={handlePiDeposit}
+          disabled={piLoading}
+          className="card text-center hover:bg-white/20 transition-all disabled:opacity-50"
+        >
+          <div className="bg-yellow-500/20 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
+            {piLoading ? (
+              <div className="w-5 h-5 border-2 border-yellow-400 border-t-transparent rounded-full animate-spin"></div>
+            ) : (
+              <span className="text-yellow-400 text-2xl font-bold">π</span>
+            )}
+          </div>
+          <p className="text-white font-semibold text-sm">Recharger</p>
+          <p className="text-white/50 text-xs">via Pi</p>
+        </button>
+
         <button onClick={() => setShowQR(true)} className="card text-center hover:bg-white/20 transition-all">
           <div className="bg-blue-500/20 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
             <FaQrcode className="text-blue-400 text-xl" />
           </div>
-          <p className="text-white font-semibold">Mon QR Code</p>
-          <p className="text-white/50 text-xs">Recevoir un paiement</p>
+          <p className="text-white font-semibold text-sm">Mon QR</p>
+          <p className="text-white/50 text-xs">Recevoir</p>
         </button>
       </div>
 
-      {/* ✅ NOUVELLE SECTION : CARTE VIRTUELLE */}
+      {/* ============================================ */}
+      {/* CARTE VIRTUELLE (inchangé) */}
+      {/* ============================================ */}
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-4">
           <FaCreditCard className="text-purple-400 text-xl" />
           <h3 className="text-white font-semibold">Carte Virtuelle</h3>
         </div>
         <div className="grid grid-cols-2 gap-4">
-          <Link 
-            to="/virtual-card" 
+          <Link
+            to="/virtual-card"
             className="bg-gradient-to-br from-purple-500/30 to-indigo-600/30 hover:from-purple-500/40 hover:to-indigo-600/40 border border-purple-500/40 rounded-xl p-4 text-center transition-all transform hover:scale-105"
           >
             <div className="bg-purple-500/40 w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-2">
@@ -186,8 +261,8 @@ function Dashboard({ user, socket }) {
             )}
           </Link>
 
-          <Link 
-            to="/card-payment" 
+          <Link
+            to="/card-payment"
             className="bg-gradient-to-br from-indigo-500/30 to-blue-600/30 hover:from-indigo-500/40 hover:to-blue-600/40 border border-indigo-500/40 rounded-xl p-4 text-center transition-all transform hover:scale-105"
           >
             <div className="bg-indigo-500/40 w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-2">
@@ -199,80 +274,63 @@ function Dashboard({ user, socket }) {
         </div>
       </div>
 
-      {/* Section Paiement de factures */}
+      {/* ============================================ */}
+      {/* SERVICES (inchangé) */}
+      {/* ============================================ */}
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-4">
           <FaFileInvoice className="text-yellow-400 text-xl" />
           <h3 className="text-white font-semibold">Annonces, Taxes et Investissements</h3>
         </div>
         <div className="grid grid-cols-3 gap-3">
-          <Link 
-            to="/bill-payment" 
-            className="bg-green-500/40 border-b-emerald-800 rounded-xl p-4 text-center transition-all transform hover:scale-105"
-          >
+          <Link to="/bill-payment" className="bg-green-500/40 border-b-emerald-800 rounded-xl p-4 text-center transition-all transform hover:scale-105">
             <div className="bg-green-500 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
               <FaMoneyBillWave className="text-emerald-800 text-2xl" />
             </div>
             <p className="text-white font-semibold text-sm">Payement de Facture</p>
             <p className="text-black text-xs">services</p>
           </Link>
-         <Link 
-            to="/blog" 
-            className="bg-gradient-to-br from-blue-500/20 to-blue-600/20 hover:from-blue-500/30 hover:to-blue-600/30 border border-blue-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105"
-          >
+          <Link to="/blog" className="bg-gradient-to-br from-blue-500/20 to-blue-600/20 hover:from-blue-500/30 hover:to-blue-600/30 border border-blue-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105">
             <div className="bg-blue-500/30 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
               <FaBullhorn className="text-blue-400 text-2xl" />
             </div>
             <p className="text-white font-semibold text-sm">Article de blog</p>
             <p className="text-white/40 text-xs">publication</p>
           </Link>
-          
-          <Link 
-            to="/announcements" 
-            className="bg-gradient-to-br from-yellow-500/20 to-orange-500/20 hover:from-yellow-500/30 hover:to-orange-500/30 border border-yellow-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105"
-          >
+          <Link to="/announcements" className="bg-gradient-to-br from-yellow-500/20 to-orange-500/20 hover:from-yellow-500/30 hover:to-orange-500/30 border border-yellow-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105">
             <div className="bg-yellow-500/30 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
               <FaBell className="text-yellow-400 text-2xl" />
             </div>
             <p className="text-white font-semibold text-sm">Nouvelles</p>
             <p className="text-white/40 text-xs">Annonces</p>
           </Link>
-        <Link 
-            to="/bus-booking" 
-            className="bg-gradient-to-br from-yellow-500/20 to-orange-500/20 hover:from-yellow-500/30 hover:to-orange-500/30 border border-yellow-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105"
-          >
+          <Link to="/bus-booking" className="bg-gradient-to-br from-yellow-500/20 to-orange-500/20 hover:from-yellow-500/30 hover:to-orange-500/30 border border-yellow-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105">
             <div className="bg-yellow-500/30 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
               <FaBus className="text-yellow-400 text-2xl" />
             </div>
             <p className="text-white font-semibold text-sm">Réservation Bus</p>
             <p className="text-white/40 text-xs">Voyages</p>
           </Link>
-          <Link 
-            to="/tax-payment" 
-            className="bg-gradient-to-br from-purple-500/20 to-pink-500/20 hover:from-purple-500/30 hover:to-pink-500/30 border border-purple-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105"
-          >
+          <Link to="/tax-payment" className="bg-gradient-to-br from-purple-500/20 to-pink-500/20 hover:from-purple-500/30 hover:to-pink-500/30 border border-purple-500/30 rounded-xl p-4 text-center transition-all transform hover:scale-105">
             <div className="bg-purple-500/30 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
               <FaLandmark className="text-purple-400 text-2xl" />
             </div>
             <p className="text-white font-semibold text-sm">Impôts</p>
             <p className="text-white/40 text-xs">Taxes communales</p>
           </Link>
-          <Link 
-            to="/investments" 
-            className="bg-green-500/40 border-b-emerald-800 rounded-xl p-4 text-center transition-all transform hover:scale-105"
-          >
+          <Link to="/investments" className="bg-green-500/40 border-b-emerald-800 rounded-xl p-4 text-center transition-all transform hover:scale-105">
             <div className="bg-green-500 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2">
               <FaChartLine className="text-emerald-800 text-2xl" />
             </div>
             <p className="text-white font-semibold text-sm">Investissements</p>
             <p className="text-black text-xs">finance</p>
           </Link>
-          
         </div>
-      </div> 
-      
+      </div>
 
-      {/* Historique */}
+      {/* ============================================ */}
+      {/* HISTORIQUE */}
+      {/* ============================================ */}
       <div className="card">
         <div className="flex justify-between items-center mb-4">
           <h3 className="text-white font-semibold">📜 Dernières transactions</h3>
@@ -291,13 +349,14 @@ function Dashboard({ user, socket }) {
         ) : (
           recentTransactions.map((tx) => {
             const isSender = tx.sender_phone === user?.phone
-            const isPositive = tx.type === 'deposit' || (!isSender && tx.type !== 'withdraw')
+            const isPositive = tx.type === 'deposit' || tx.type === 'pi_deposit' || (!isSender && tx.type !== 'withdraw')
             return (
               <div key={tx.id} className="flex justify-between items-center p-3 border-b border-white/10 last:border-0 hover:bg-white/5 transition-colors">
                 <div>
                   <p className="text-white text-sm font-medium">
-                    {tx.type === 'deposit' ? '💰 Dépôt' : 
-                     tx.type === 'withdraw' ? '💸 Retrait' : 
+                    {tx.type === 'pi_deposit' ? 'π Dépôt Pi' :
+                     tx.type === 'deposit' ? '💰 Dépôt' :
+                     tx.type === 'withdraw' ? '💸 Retrait' :
                      isSender ? '📤 Envoi' : '📥 Réception'}
                   </p>
                   <p className="text-white/40 text-xs">{formatDate(tx.created_at)}</p>
@@ -314,49 +373,48 @@ function Dashboard({ user, socket }) {
         )}
       </div>
 
-      {/* Modal QR */}
+      {/* ============================================ */}
+      {/* MODAL QR */}
+      {/* ============================================ */}
       {showQR && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
           onClick={handleModalClick}
         >
-          <div 
+          <div
             ref={modalRef}
             className="bg-gradient-to-br from-blue-900 to-blue-800 rounded-2xl p-6 max-w-sm w-full"
           >
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-white font-bold text-lg">Mon QR Code</h3>
-              <button 
-                onClick={() => setShowQR(false)} 
-                className="text-white/60 hover:text-white"
-              >
+              <button onClick={() => setShowQR(false)} className="text-white/60 hover:text-white">
                 <FaTimes size={20} />
               </button>
             </div>
-            
+
             <div className="bg-white p-4 rounded-xl text-center mb-4">
-              <img 
-                src={qrCodeUrl} 
-                alt="QR Code" 
+              <img
+                src={qrCodeUrl}
+                alt="QR Code"
                 className="w-44 h-44 mx-auto"
                 onError={(e) => {
                   e.target.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="180" height="180"%3E%3Crect width="180" height="180" fill="%233b82f6"/%3E%3Ctext x="90" y="90" text-anchor="middle" fill="white" font-size="14"%3EAlkherPay%3C/text%3E%3C/svg%3E'
                 }}
               />
             </div>
-            
+
             <p className="text-white text-center font-mono text-lg mb-1">{user?.phone}</p>
             <p className="text-white/50 text-center text-xs mb-4">Scannez ce code pour me payer</p>
-            
+
             <div className="flex gap-2">
-              <button 
+              <button
                 onClick={() => copyToClipboard(user?.phone || '')}
                 className="flex-1 bg-white/10 hover:bg-white/20 text-white py-2 rounded-xl text-sm transition-all flex items-center justify-center gap-2"
               >
                 {copied ? <FaCheckCircle className="text-green-400" /> : <FaCopy />}
-                {copied ? 'Copié' : 'Copier le numéro'}
+                {copied ? 'Copié' : 'Copier'}
               </button>
-              <button 
+              <button
                 onClick={() => setShowQR(false)}
                 className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-xl text-sm transition-all"
               >

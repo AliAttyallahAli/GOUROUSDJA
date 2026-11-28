@@ -182,7 +182,7 @@ function CardPayment({ user }) {
                 <div class="receipt">
                     <div class="header">
                         <h1>💳 Reçu de Paiement</h1>
-                        <p>CashPays - Carte Virtuelle</p>
+                        <p>Alkherpay - Carte Virtuelle</p>
                     </div>
 
                     <div class="section">
@@ -213,7 +213,7 @@ function CardPayment({ user }) {
                     <div class="footer">
                         <p>✅ Paiement validé</p>
                         <p>Merci de votre confiance</p>
-                        <p style="margin-top: 10px;">CashPays - GOUROUSDJA</p>
+                        <p style="margin-top: 10px;">Alkherpay - GOUROUSDJA</p>
                     </div>
                 </div>
             </body>
@@ -310,12 +310,12 @@ function CardPayment({ user }) {
                                         </h3>
                                         <p className="text-sm text-yellow-800 mb-3">
                                             Ce client n'a pas encore défini son PIN. Il doit d'abord en créer un
-                                            depuis son application CashPays avant de pouvoir payer.
+                                            depuis son application alkherpay avant de pouvoir payer.
                                         </p>
                                         <div className="bg-yellow-100 rounded-lg p-3 text-xs text-yellow-900">
                                             <strong>Instructions à donner au client :</strong>
                                             <ol className="list-decimal list-inside mt-1 space-y-1">
-                                                <li>Ouvrir l'application CashPays</li>
+                                                <li>Ouvrir l'application alkherpay</li>
                                                 <li>Aller dans <strong>Ma Carte</strong></li>
                                                 <li>Cliquer sur <strong>Définir mon PIN</strong></li>
                                                 <li>Choisir un code à 4 chiffres</li>
